@@ -3,7 +3,10 @@ import {
   type ClientBuilder,
   type ClientGeneratorsBuilder,
   type GeneratorDependency,
+  getRouteAsArray,
   type GetterProp,
+  GetterPropType,
+  mapTemplateExpressions,
   type NormalizedOutputOptions,
   OutputHttpClient,
   pascal,
@@ -135,6 +138,52 @@ export const builder =
             ? [`{ ...${config}?.request, signal: ${signal} }`]
             : []),
         ];
+        // Path parameters are already part of the split route.
+        const splitRoute = () => {
+          const pathParams = verb.props.find(
+            (prop) => prop.type === GetterPropType.NAMED_PATH_PARAMS,
+          )?.name;
+          const route = mapTemplateExpressions(options.route, (expression) => {
+            const param = verb.params.find(({ name }) => name === expression);
+            if (!param) return expression;
+            const hasDefault = param.default !== undefined;
+            const value = pathParams
+              ? `${pathParams}${hasDefault ? '?.' : '.'}${expression}`
+              : expression;
+            return hasDefault ? `${value} ?? null` : value;
+          });
+          // An empty key would match every query.
+          return getRouteAsArray(route) || "'/'";
+        };
+        // Missing trailing arguments are left out, so the key stays a prefix.
+        const splitArgs = (props: GetterProp[]): string[] => {
+          const values = props.map((prop) =>
+            optional(prop) ? `${prop.name} ?? null` : prop.name,
+          );
+          const last = props.at(-1);
+          if (!last || !optional(last)) return values;
+          const rest = splitArgs(props.slice(0, -1)).join(', ');
+          const all = [...values.slice(0, -1), last.name].join(', ');
+          return [`...(${last.name} === undefined ? [${rest}] : [${all}])`];
+        };
+        const keyParts = verb.override.query.shouldSplitQueryKey
+          ? [
+              // HEAD would otherwise share the cache entry of GET.
+              ...(verb.verb === 'head' ? ["'head'"] : []),
+              splitRoute(),
+              ...splitArgs(
+                verb.props.filter(
+                  (prop) =>
+                    prop.type !== GetterPropType.PARAM &&
+                    prop.type !== GetterPropType.NAMED_PATH_PARAMS,
+                ),
+              ),
+            ]
+          : [
+              JSON.stringify(verb.verb),
+              JSON.stringify(options.route),
+              ...args.map((arg) => `${arg} ?? null`),
+            ];
         const queryParameters = [
           ...withRequiredConfig(plain),
           `${config}${optionalConfig}: ${configType}`,
@@ -157,11 +206,7 @@ export const builder =
 }`;
         const factory = hookMutator ? local('coladaQueryOptions') : getOptions;
         wrapper = `
-export const ${key} = (${plain.join(', ')}) => [${[
-          JSON.stringify(verb.verb),
-          JSON.stringify(options.route),
-          ...args.map((arg) => `${arg} ?? null`),
-        ].join(', ')}] as const;
+export const ${key} = (${plain.join(', ')}) => [${keyParts.join(', ')}] as const;
 
 ${optionsFactory}
 

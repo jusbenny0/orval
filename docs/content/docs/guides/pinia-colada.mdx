@@ -99,6 +99,23 @@ A constant key shared by different pet IDs would reuse the same cache entry.
 Invalidate custom keys using the same key factory; `getGetPetQueryKey()` still
 returns the default generated key. See Colada's [query key guidance](https://pinia-colada.esm.dev/guide/query-keys.html).
 
+### Split query keys
+
+By default the route is a single key segment. Set
+`override.query.shouldSplitQueryKey: true` to build keys from the path segments,
+so that one key matches everything under a path:
+
+```ts
+getListPetsQueryKey(); // ['pets']
+getListPetsQueryKey({ search: 'Milo' }); // ['pets', { search: 'Milo' }]
+getGetPetQueryKey(1); // ['pets', 1]
+
+// Invalidates the lists and every pet.
+cache.invalidateQueries({ key: getListPetsQueryKey() });
+```
+
+Keys of HEAD operations start with `'head'`. A `baseUrl` is part of the key.
+
 ## Mutations
 
 Mutation variables contain the operation's path, query, header and body

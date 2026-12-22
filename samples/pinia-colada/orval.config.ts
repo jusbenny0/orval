@@ -22,7 +22,14 @@ export default defineConfig({
   ),
   ...Object.fromEntries(
     (['fetch', 'axios'] as const).flatMap((httpClient) =>
-      (['named', 'no-options', 'required-options'] as const).map((variant) => [
+      (
+        [
+          'named',
+          'no-options',
+          'required-options',
+          'split-key',
+        ] as const
+      ).map((variant) => [
         `${httpClient}-${variant}`,
         {
           input: './openapi.json',
@@ -34,6 +41,7 @@ export default defineConfig({
             override: {
               useNamedParameters: variant === 'named',
               requestOptions: variant !== 'no-options',
+              query: { shouldSplitQueryKey: variant === 'split-key' },
               fetch: { includeHttpResponseReturnType: false },
             },
           },
